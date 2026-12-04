@@ -1,8 +1,7 @@
 import asyncio
-from collections import deque
 from pathlib import Path
 import time
-from fastapi import BackgroundTasks, FastAPI
+from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -10,7 +9,7 @@ from app.clients import StoreClients
 from app.config import settings
 from app.features import assemble_feature_vector, compute_b1_b6
 from app.outbreak import OutbreakDetector
-from app.schemas import AppAlert, AppEvent, DuressRequest, DuressResponse, ScoreRequest, ScoreResponse
+from app.schemas import DuressRequest, DuressResponse, HoneypotTamperRequest, HoneypotTamperResponse, ScoreRequest, ScoreResponse
 from app.scoring import ScoringEngine
 
 app = FastAPI(title="TrustPath — Payment Intent & Device-Threat Firewall", version="1.0.0")
@@ -26,9 +25,6 @@ app.add_middleware(
 stores = StoreClients()
 engine = ScoringEngine()
 outbreak_detector = OutbreakDetector()
-
-app_events: deque = deque(maxlen=100)  # shortcut: in memory, cleared on restart
-app_alerts: deque = deque(maxlen=100)
 
 APP_HTML_PATH = Path(__file__).resolve().parent.parent / "trustpath_dashboard.html"
 
@@ -58,28 +54,6 @@ async def health() -> dict:
         "loaded_ml": engine.loaded_ml,
         "active_outbreaks": len(outbreak_detector.active_outbreaks),
     }
-
-
-@app.post("/v1/events")
-async def add_app_event(event: AppEvent) -> dict:
-    app_events.append(event.model_dump())
-    return {"ok": True}
-
-
-@app.get("/v1/events")
-async def list_app_events() -> dict:
-    return {"events": list(app_events)}
-
-
-@app.post("/v1/alerts")
-async def add_app_alert(alert: AppAlert) -> dict:
-    app_alerts.append(alert.model_dump())
-    return {"ok": True}
-
-
-@app.get("/v1/alerts")
-async def list_app_alerts() -> dict:
-    return {"alerts": list(app_alerts)}
 
 
 @app.get("/v1/outbreaks")
@@ -240,3 +214,48 @@ async def trigger_duress(req: DuressRequest, background_tasks: BackgroundTasks) 
     )
 
     return DuressResponse(request_id=req.request_id)
+
+
+@app.post("/v1/honeypot/tamper", response_model=HoneypotTamperResponse)
+async def honeypot_tamper_trap(
+    req: HoneypotTamperRequest, raw_request: Request, background_tasks: BackgroundTasks
+) -> HoneypotTamperResponse:
+    """
+    RASP / Honeytoken Trap: triggered when an attacker decompiles the APK and calls
+    a decoy endpoint, attaches Frida/debugger, repackages the app, or delays/replays
+    a binding/OTP token past its cryptographic TTL (30s).
+    Captures lawful forensic telemetry (IP, hardware key hash, tamper flags) and locks the app.
+    """
+    case_id = f"RASP_{int(time.time())}"
+    client_ip = raw_request.client.host if raw_request.client else "unknown"
+    tamper_result = {
+        "score": 100,
+        "tier": "critical",
+        "families_fired": ["rasp_honeypot"],
+        "action": "recommend_shadow_hold",
+        "hold_window_mins": 240,
+        "reasons": [{"code": "RASP_HONEYTOKEN_TRAP", "logodds": 4.5, "text_key": "reason.rasp_honeypot"}],
+    }
+    background_tasks.add_task(
+        stores.persist_assessment_async,
+        case_id,
+        req.user_hash,
+        req.hw_key_hash,
+        "personal",
+        1.0,
+        "rasp_tamper",
+        "honeypot_trap",
+        req.triggered_at,
+        {
+            "bait_endpoint": req.bait_endpoint,
+            "apk_repackaged": req.apk_repackaged,
+            "frida_detected": req.frida_detected,
+            "token_delay_secs": req.token_delay_secs,
+            "source_ip": client_ip,
+        },
+        tamper_result,
+        settings.model_version,
+        15.0,
+        True,
+    )
+    return HoneypotTamperResponse(request_id=req.request_id, forensic_case_id=case_id)

@@ -102,35 +102,21 @@ class DuressResponse(BaseModel):
     hold_window_mins: int = 240
 
 
-class AppEvent(BaseModel):
-    """A payment decision already made by the TrustPath UPI app, shown on the dashboard."""
-
-    ref: str = Field(..., max_length=40)
-    user: str = Field(..., max_length=40)
-    payee: str = Field(..., max_length=320)
-    amount: float = Field(..., gt=0)
-    score: Optional[int] = Field(default=None, ge=0, le=100)
-    decision: Literal["Allow", "Warn", "Pause", "Protect", "Call", "Family", "Limit"]
-    paid: bool
-    reasons: List[str] = Field(default_factory=list, max_length=20)
-    active_call: bool = False
-    screen_share: bool = False
-    sms_reader: bool = False
-    payee_age_days: Optional[int] = None
-    payee_senders_24h: Optional[int] = None
-    payee_reports: Optional[int] = None
+class HoneypotTamperRequest(BaseModel):
+    request_id: str
+    user_hash: str
+    bait_endpoint: str = "/v1/internal/debug_token_bypass"
+    apk_repackaged: bool = False
+    frida_detected: bool = False
+    debugger_attached: bool = False
+    token_delay_secs: int = 0
+    hw_key_hash: str
+    device_model: str = "unknown"
+    triggered_at: datetime
 
 
-class AppAlert(BaseModel):
-    """A trap or tamper case raised by the TrustPath UPI app."""
-
-    case_id: str = Field(..., max_length=40)
-    kind: Literal["HONEYPOT_TRAP", "RASP_TAMPER", "RASP_TOKEN_DELAY_REPLAY", "RASP_TOKEN_REPLAY"]
-    score: int = Field(..., ge=0, le=100)
-    user: str = Field(..., max_length=40)
-    ip: str = Field(..., max_length=64)
-    device: str = Field("", max_length=200)
-    flags: List[str] = Field(default_factory=list, max_length=10)
-    detail: str = Field("", max_length=200)
-    session_locked: bool = False
-    time: str = Field("", max_length=40)
+class HoneypotTamperResponse(BaseModel):
+    request_id: str
+    action: Literal["lock_app_and_revoke_tokens"] = "lock_app_and_revoke_tokens"
+    decoy_client_message: str = "Temporary network error. Please retry later."
+    forensic_case_id: str

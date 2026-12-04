@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 from pathlib import Path
 import time
 from fastapi import BackgroundTasks, FastAPI
@@ -9,7 +10,7 @@ from app.clients import StoreClients
 from app.config import settings
 from app.features import assemble_feature_vector, compute_b1_b6
 from app.outbreak import OutbreakDetector
-from app.schemas import DuressRequest, DuressResponse, ScoreRequest, ScoreResponse
+from app.schemas import AppAlert, AppEvent, DuressRequest, DuressResponse, ScoreRequest, ScoreResponse
 from app.scoring import ScoringEngine
 
 app = FastAPI(title="TrustPath — Payment Intent & Device-Threat Firewall", version="1.0.0")
@@ -25,6 +26,9 @@ app.add_middleware(
 stores = StoreClients()
 engine = ScoringEngine()
 outbreak_detector = OutbreakDetector()
+
+app_events: deque = deque(maxlen=100)  # shortcut: in memory, cleared on restart
+app_alerts: deque = deque(maxlen=100)
 
 APP_HTML_PATH = Path(__file__).resolve().parent.parent / "trustpath_dashboard.html"
 
@@ -54,6 +58,28 @@ async def health() -> dict:
         "loaded_ml": engine.loaded_ml,
         "active_outbreaks": len(outbreak_detector.active_outbreaks),
     }
+
+
+@app.post("/v1/events")
+async def add_app_event(event: AppEvent) -> dict:
+    app_events.append(event.model_dump())
+    return {"ok": True}
+
+
+@app.get("/v1/events")
+async def list_app_events() -> dict:
+    return {"events": list(app_events)}
+
+
+@app.post("/v1/alerts")
+async def add_app_alert(alert: AppAlert) -> dict:
+    app_alerts.append(alert.model_dump())
+    return {"ok": True}
+
+
+@app.get("/v1/alerts")
+async def list_app_alerts() -> dict:
+    return {"alerts": list(app_alerts)}
 
 
 @app.get("/v1/outbreaks")

@@ -120,38 +120,3 @@ class HoneypotTamperResponse(BaseModel):
     action: Literal["lock_app_and_revoke_tokens"] = "lock_app_and_revoke_tokens"
     decoy_client_message: str = "Temporary network error. Please retry later."
     forensic_case_id: str
-
-
-class AppEvent(BaseModel):
-    """A payment decision already made by the TrustPath UPI app, shown on the dashboard."""
-
-    ref: str = Field(..., max_length=40)
-    user: str = Field(..., max_length=40)
-    payee: str = Field(..., max_length=320)
-    amount: float = Field(..., gt=0)
-    score: Optional[int] = Field(default=None, ge=0, le=100)
-    decision: Literal["Allow", "Warn", "Pause", "Protect", "Call", "Family", "Limit", "Hold"]
-    paid: bool
-    reasons: List[str] = Field(default_factory=list, max_length=20)
-    active_call: bool = False
-    screen_share: bool = False
-    sms_reader: bool = False
-    payee_age_days: Optional[int] = None
-    payee_senders_24h: Optional[int] = None
-    payee_reports: Optional[int] = None
-
-
-class AppAlert(BaseModel):
-    """A trap or tamper case raised by the TrustPath UPI app."""
-
-    case_id: str = Field(..., max_length=40)
-    kind: Literal["HONEYPOT_TRAP", "RASP_TAMPER", "RASP_TOKEN_DELAY_REPLAY", "RASP_TOKEN_REPLAY",
-                  "FACE_MISMATCH", "DEVICE_BLOCKED"]
-    score: int = Field(..., ge=0, le=100)
-    user: str = Field(..., max_length=40)
-    ip: str = Field(..., max_length=64)
-    device: str = Field("", max_length=200)
-    flags: List[str] = Field(default_factory=list, max_length=10)
-    detail: str = Field("", max_length=200)
-    session_locked: bool = False
-    time: str = Field("", max_length=40)

@@ -1,8 +1,7 @@
 import asyncio
-from collections import deque
 from pathlib import Path
 import time
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -10,10 +9,8 @@ from app.clients import StoreClients
 from app.config import settings
 from app.features import assemble_feature_vector, compute_b1_b6
 from app.outbreak import OutbreakDetector
-from app.schemas import (AppAlert, AppEvent, DuressRequest, DuressResponse, HoneypotTamperRequest,
-                         HoneypotTamperResponse, ScoreRequest, ScoreResponse)
+from app.schemas import DuressRequest, DuressResponse, HoneypotTamperRequest, HoneypotTamperResponse, ScoreRequest, ScoreResponse
 from app.scoring import ScoringEngine
-from app import trail
 
 app = FastAPI(title="TrustPath — Payment Intent & Device-Threat Firewall", version="1.0.0")
 
@@ -28,9 +25,6 @@ app.add_middleware(
 stores = StoreClients()
 engine = ScoringEngine()
 outbreak_detector = OutbreakDetector()
-
-app_events: deque = deque(maxlen=100)  # shortcut: in memory, cleared on restart
-app_alerts: deque = deque(maxlen=100)
 
 APP_HTML_PATH = Path(__file__).resolve().parent.parent / "trustpath_dashboard.html"
 
@@ -60,37 +54,6 @@ async def health() -> dict:
         "loaded_ml": engine.loaded_ml,
         "active_outbreaks": len(outbreak_detector.active_outbreaks),
     }
-
-
-@app.post("/v1/events")
-async def add_app_event(event: AppEvent) -> dict:
-    app_events.append(event.model_dump())
-    return {"ok": True}
-
-
-@app.get("/v1/events")
-async def list_app_events() -> dict:
-    return {"events": list(app_events)}
-
-
-@app.post("/v1/alerts")
-async def add_app_alert(alert: AppAlert) -> dict:
-    app_alerts.append(alert.model_dump())
-    return {"ok": True}
-
-
-@app.get("/v1/alerts")
-async def list_app_alerts() -> dict:
-    return {"alerts": list(app_alerts)}
-
-
-# shortcut: open like the other /v1 routes and serves made-up data; real account data needs a signed-in user first.
-@app.get("/v1/trail")
-def money_trail(ref: str) -> dict:
-    result = trail.trace(trail.load(), ref.strip())
-    if result is None:
-        raise HTTPException(status_code=404, detail="No payment with that reference")
-    return result
 
 
 @app.get("/v1/outbreaks")
